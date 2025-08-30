@@ -73,6 +73,23 @@ pub fn main() !void {
     while (!raylib.windowShouldClose()) {
         const dt = raylib.getFrameTime();
 
+        if (raylib.isKeyPressed(.r)) {
+            if (raylib.isKeyDown(.left_shift) or raylib.isKeyDown(.right_shift)) {
+                gravity = 0.0;
+                desired_len = 1.0;
+                repel_strength = 1.0;
+                friction_strength = 1.0;
+            }
+
+            nodes.deinit(gpa);
+            nodes = try .initCapacity(gpa, 1);
+            nodes.appendAssumeCapacity(.{
+                .parent_id = null,
+                .depth = 0,
+                .pos = .{ 0.0, 0.0 },
+            });
+        }
+
         _ = raygui.slider(.{
             .x = 730,
             .width = 220,
@@ -197,7 +214,7 @@ pub fn main() !void {
                 }
             }
 
-            raylib.drawFPS(0, 0);
+            raylib.drawFPS(730, 130);
             raylib.endDrawing();
 
             if (to_add) |node| {
