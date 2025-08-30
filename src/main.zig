@@ -5,7 +5,7 @@ const raygui = @import("raygui");
 const Vec2 = @Vector(2, f32);
 const Node = struct {
     /// `null` means it's the root
-    parent: ?*const Node,
+    parent_id: ?usize,
     /// how many nodes this one is from the root
     depth: usize,
     pos: Vec2,
@@ -13,18 +13,20 @@ const Node = struct {
     acc: Vec2 = .{ 0.0, 0.0 },
 
     /// asserts `node` has a parent
-    pub fn physicsStep(node: *Node, dt: f32, desired_len: f32, friction_strength: f32) void {
+    pub fn physicsStep(node: *Node, nodes: []const Node, dt: f32, desired_len: f32, friction_strength: f32) void {
         @setFloatMode(.optimized);
 
         // root should not compute physics
-        std.debug.assert(node.parent != null);
+        std.debug.assert(node.parent_id != null);
 
         const dt_vec: Vec2 = @splat(dt);
         node.vel += node.acc * dt_vec;
         node.pos += node.vel * dt_vec;
         node.vel /= @splat(friction_strength);
 
-        if (node.parent) |parent| {
+        if (node.parent_id) |parent_id| {
+            const parent = nodes[parent_id];
+
             const diff = node.pos - parent.pos;
 
             const len = @sqrt(@reduce(.Add, diff * diff));
@@ -50,47 +52,51 @@ pub fn main() !void {
 
     var random = std.Random.DefaultPrng.init(@truncate(@abs(std.time.timestamp())));
     const rand = random.random();
-    _ = rand;
 
     // vertical force up/down
-    const gravity: f32 = 0.0;
+    var gravity: f32 = 0.0;
     // exact length of node from parent
-    const desired_len: f32 = 1.0;
+    var desired_len: f32 = 1.0;
     // F = r_s / d^2
-    const repel_strength: f32 = 1.0;
+    var repel_strength: f32 = 1.0;
     // v /= f_s
-    const friction_strength: f32 = 1.2;
+    var friction_strength: f32 = 1.2;
 
-    var nodes: std.ArrayList(Node) = try .initCapacity(gpa, 5);
+    var nodes: std.ArrayList(Node) = try .initCapacity(gpa, 1);
     defer nodes.deinit(gpa);
     nodes.appendAssumeCapacity(.{
-        .parent = null,
+        .parent_id = null,
         .depth = 0,
         .pos = .{ 0.0, 0.0 },
-    });
-    nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[0],
-        .depth = 1,
-        .pos = .{ 1.0, 0.0 },
-    });
-    nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[1],
-        .depth = 2,
-        .pos = .{ 0.0, 1.0 },
-    });
-    nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[2],
-        .depth = 3,
-        .pos = .{ -1.0, 0.0 },
-    });
-    nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[0],
-        .depth = 1,
-        .pos = .{ -1.0, -1.0 },
     });
 
     while (!raylib.windowShouldClose()) {
         const dt = raylib.getFrameTime();
+
+        _ = raygui.slider(.{
+            .x = 730,
+            .width = 220,
+            .y = 10,
+            .height = 20,
+        }, "gravity", "", &gravity, 0.0, 20.0);
+        _ = raygui.slider(.{
+            .x = 730,
+            .width = 220,
+            .y = 40,
+            .height = 20,
+        }, "desired length", "", &desired_len, 0.0, 10.0);
+        _ = raygui.slider(.{
+            .x = 730,
+            .width = 220,
+            .y = 70,
+            .height = 20,
+        }, "repel force", "", &repel_strength, 0.0, 10.0);
+        _ = raygui.slider(.{
+            .x = 730,
+            .width = 220,
+            .y = 100,
+            .height = 20,
+        }, "friction", "", &friction_strength, 1.0, 10.0);
 
         for (nodes.items[1..]) |*n| {
             n.acc = .{ 0.0, gravity };
@@ -103,7 +109,7 @@ pub fn main() !void {
                 const r_s_vec: Vec2 = @splat(repel_strength);
                 n.acc += norm_diff * r_s_vec / (len_vec * len_vec);
             }
-            n.physicsStep(dt, desired_len, friction_strength);
+            n.physicsStep(nodes.items, dt, desired_len, friction_strength);
         }
 
         { // drawing related
@@ -143,11 +149,13 @@ pub fn main() !void {
             }
             const range = max_x - min_x;
 
+            var to_add: ?Node = null;
+
             raylib.beginDrawing();
             raylib.clearBackground(.black);
 
             for (nodes.items[1..]) |node| {
-                const parent = node.parent.?;
+                const parent = nodes.items[node.parent_id.?];
                 raylib.drawLine(
                     10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range)),
                     10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range)),
@@ -156,20 +164,45 @@ pub fn main() !void {
                     .white,
                 );
             }
-            for (nodes.items) |node| {
+            const node_size = 87.5 / range;
+            for (nodes.items, 0..) |*node, i| {
+                const node_pos: raylib.Vector2 = .{
+                    .x = 10.0 + 700.0 * (node.pos[0] - min_x) / range,
+                    .y = 10.0 + 700.0 * (node.pos[1] - min_y) / range,
+                };
                 raylib.drawCircle(
-                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range)),
-                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range)),
-                    87.5 / range,
+                    @intFromFloat(node_pos.x),
+                    @intFromFloat(node_pos.y),
+                    node_size,
                     .fromHSV(
                         @floatFromInt((node.depth * 360 / (max_depth + 1)) % 360),
                         1.0,
                         1.0,
                     ),
                 );
+
+                if (raylib.isMouseButtonPressed(.left)) {
+                    const mouse_pos = raylib.getMousePosition();
+                    const diff = mouse_pos.subtract(node_pos);
+                    if (diff.lengthSqr() < node_size * node_size) {
+                        to_add = .{
+                            .parent_id = i,
+                            .depth = node.depth + 1,
+                            .pos = .{
+                                node.pos[0] + rand.float(f32) * 2.0 - 1.0,
+                                node.pos[1] + rand.float(f32) * 2.0 - 1.0,
+                            },
+                        };
+                    }
+                }
             }
 
+            raylib.drawFPS(0, 0);
             raylib.endDrawing();
+
+            if (to_add) |node| {
+                try nodes.append(gpa, node);
+            }
         }
     }
 }
