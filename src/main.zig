@@ -75,19 +75,28 @@ pub fn main() !void {
 
         if (raylib.isKeyPressed(.r)) {
             if (raylib.isKeyDown(.left_shift) or raylib.isKeyDown(.right_shift)) {
-                gravity = 0.0;
-                desired_len = 1.0;
-                repel_strength = 1.0;
-                friction_strength = 1.0;
+                nodes.deinit(gpa);
+                nodes = try .initCapacity(gpa, 1);
+                nodes.appendAssumeCapacity(.{
+                    .parent_id = null,
+                    .depth = 0,
+                    .pos = .{ 0.0, 0.0 },
+                });
+            } else {
+                for (nodes.items[1..]) |*node| {
+                    const parent = nodes.items[node.parent_id.?];
+                    node.pos = .{
+                        parent.pos[0] + rand.float(f32) * 2.0 - 1.0,
+                        parent.pos[1] + rand.float(f32) * 2.0 - 1.0,
+                    };
+                }
             }
-
-            nodes.deinit(gpa);
-            nodes = try .initCapacity(gpa, 1);
-            nodes.appendAssumeCapacity(.{
-                .parent_id = null,
-                .depth = 0,
-                .pos = .{ 0.0, 0.0 },
-            });
+        }
+        if (raylib.isKeyPressed(.p)) {
+            gravity = 0.0;
+            desired_len = 1.0;
+            repel_strength = 1.0;
+            friction_strength = 1.0;
         }
 
         _ = raygui.slider(.{

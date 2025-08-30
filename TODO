@@ -1,0 +1,4 @@
+- right click node to remove it and children (!! keep all other nodes in same order !!)
+- maybe some kind of explanation
+- being able to define how things spawn in
+- appending chains or multiple children at once
