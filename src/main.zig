@@ -6,6 +6,8 @@ const Vec2 = @Vector(2, f32);
 const Node = struct {
     /// `null` means it's the root
     parent: ?*const Node,
+    /// how many nodes this one is from the root
+    depth: usize,
     pos: Vec2,
     vel: Vec2 = .{ 0.0, 0.0 },
     acc: Vec2 = .{ 0.0, 0.0 },
@@ -57,28 +59,33 @@ pub fn main() !void {
     // F = r_s / d^2
     const repel_strength: f32 = 1.0;
     // v /= f_s
-    const friction_strength: f32 = 1.0;
+    const friction_strength: f32 = 1.2;
 
     var nodes: std.ArrayList(Node) = try .initCapacity(gpa, 5);
     defer nodes.deinit(gpa);
     nodes.appendAssumeCapacity(.{
         .parent = null,
+        .depth = 0,
         .pos = .{ 0.0, 0.0 },
     });
     nodes.appendAssumeCapacity(.{
         .parent = &nodes.items[0],
+        .depth = 1,
         .pos = .{ 1.0, 0.0 },
     });
     nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[0],
+        .parent = &nodes.items[1],
+        .depth = 2,
         .pos = .{ 0.0, 1.0 },
     });
     nodes.appendAssumeCapacity(.{
-        .parent = &nodes.items[0],
+        .parent = &nodes.items[2],
+        .depth = 3,
         .pos = .{ -1.0, 0.0 },
     });
     nodes.appendAssumeCapacity(.{
         .parent = &nodes.items[0],
+        .depth = 1,
         .pos = .{ -1.0, -1.0 },
     });
 
@@ -105,6 +112,7 @@ pub fn main() !void {
             var max_x: f32 = 0.0;
             var min_y: f32 = 0.0;
             var max_y: f32 = 0.0;
+            var max_depth: usize = 0;
             for (nodes.items[1..]) |node| {
                 if (node.pos[0] < min_x) {
                     min_x = node.pos[0];
@@ -116,6 +124,7 @@ pub fn main() !void {
                 } else if (node.pos[1] > max_y) {
                     max_y = node.pos[1];
                 }
+                if (node.depth > max_depth) max_depth = node.depth;
             }
             min_x -= 1.0;
             max_x += 1.0;
@@ -132,38 +141,34 @@ pub fn main() !void {
                     max_x *= range_y / range_x;
                 }
             }
-            const range_x = max_x - min_x;
-            const range_y = max_y - min_y;
+            const range = max_x - min_x;
 
             raylib.beginDrawing();
             raylib.clearBackground(.black);
-            {
-                for (nodes.items[1..]) |node| {
-                    const parent = node.parent.?;
-                    raylib.drawLine(
-                        10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range_x)),
-                        10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range_y)),
-                        10 + @as(i32, @intFromFloat(700.0 * (parent.pos[0] - min_x) / range_x)),
-                        10 + @as(i32, @intFromFloat(700.0 * (parent.pos[1] - min_y) / range_y)),
-                        .white,
-                    );
-                    raylib.drawCircle(
-                        10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range_x)),
-                        10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range_y)),
-                        2.0,
-                        .green,
-                    );
-                }
-            }
-            {
-                const root_node = nodes.items[0];
-                raylib.drawCircle(
-                    10 + @as(i32, @intFromFloat(700.0 * (root_node.pos[0] - min_x) / range_x)),
-                    10 + @as(i32, @intFromFloat(700.0 * (root_node.pos[1] - min_y) / range_y)),
-                    2.0,
-                    .red,
+
+            for (nodes.items[1..]) |node| {
+                const parent = node.parent.?;
+                raylib.drawLine(
+                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range)),
+                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range)),
+                    10 + @as(i32, @intFromFloat(700.0 * (parent.pos[0] - min_x) / range)),
+                    10 + @as(i32, @intFromFloat(700.0 * (parent.pos[1] - min_y) / range)),
+                    .white,
                 );
             }
+            for (nodes.items) |node| {
+                raylib.drawCircle(
+                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[0] - min_x) / range)),
+                    10 + @as(i32, @intFromFloat(700.0 * (node.pos[1] - min_y) / range)),
+                    87.5 / range,
+                    .fromHSV(
+                        @floatFromInt((node.depth * 360 / (max_depth + 1)) % 360),
+                        1.0,
+                        1.0,
+                    ),
+                );
+            }
+
             raylib.endDrawing();
         }
     }
